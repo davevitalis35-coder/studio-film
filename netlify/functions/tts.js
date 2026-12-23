@@ -8,8 +8,8 @@ exports.handler = async (event) => {
   if (!text) {
     return {
       statusCode: 400,
-      headers: { 'Access-Control-Allow-Origin': '*' },
-      body: 'missing text',
+      headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ error: 'missing text' }),
     };
   }
 
@@ -17,14 +17,18 @@ exports.handler = async (event) => {
     const tts = new MsEdgeTTS();
     await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
 
-    const stream = tts.toStream(text);
+    const result = tts.toStream(text);
+    const stream = result && result.audioStream ? result.audioStream : result;
+
     const chunks = [];
-    for await (const chunk of stream) {
-      if (Buffer.isBuffer(chunk)) chunks.push(chunk);
-      else if (chunk && chunk.data) chunks.push(Buffer.from(chunk.data));
-      else if (chunk instanceof Uint8Array) chunks.push(Buffer.from(chunk));
-    }
-    if (tts.close) tts.close();
+    await new Promise((resolve, reject) => {
+      stream.on('data', (chunk) => {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      });
+      stream.on('end', resolve);
+      stream.on('close', resolve);
+      stream.on('error', reject);
+    });
 
     const audio = Buffer.concat(chunks);
     if (!audio.length) throw new Error('audio vide');
@@ -46,7 +50,7 @@ exports.handler = async (event) => {
         'Content-Type': 'application/json',
         'Access-Control-Allow-Origin': '*',
       },
-      body: JSON.stringify({ error: e.message }),
+      body: JSON.stringify({ error: e.message || String(e) }),
     };
   }
 };
