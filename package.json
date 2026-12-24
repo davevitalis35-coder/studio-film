@@ -2,6 +2,6 @@
   "name": "studio-film",
   "version": "1.0.0",
   "dependencies": {
-    "edge-tts-universal": "^1.4.0"
+    "@andresaya/edge-tts": "^1.9.2"
   }
 }
