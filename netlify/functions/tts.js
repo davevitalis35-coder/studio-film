@@ -1,11 +1,20 @@
-const { EdgeTTS } = require('edge-tts-universal');
+const { EdgeTTS } = require('@andresaya/edge-tts');
+
+// Endpoint de synthèse actuel (l'ancien speech.platform.bing.com renvoie 403)
+const EDGE_WSS_URL = 'wss://api.msedgeservices.com/tts/cognitiveservices/websocket/v1';
 
 async function edgeTTS(text, voice) {
-  const tts = new EdgeTTS(text, voice);
-  const result = await tts.synthesize();
-  const audioBuffer = Buffer.from(await result.audio.arrayBuffer());
-  if (!audioBuffer.length) throw new Error('Edge TTS: audio vide');
-  return audioBuffer;
+  const tts = new EdgeTTS({
+    wssUrl: EDGE_WSS_URL,
+    secMsGecVersion: '1-159.0.4402.55',
+    timeout: 15000 // ms sans données avant abandon (évite le blocage infini)
+  });
+
+  await tts.synthesize(text, voice);
+
+  const buffer = tts.toBuffer();
+  if (!buffer || !buffer.length) throw new Error('Edge TTS: audio vide');
+  return buffer;
 }
 
 async function googleTTS(text) {
