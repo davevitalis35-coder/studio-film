@@ -427,7 +427,10 @@ async function testTTSEndpoint(url) {
     const full = `${url}?text=ok&voice=fr-FR-DeniseNeural`;
     const res = await fetch(full, { signal: ctrl.signal });
     clearTimeout(to);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+  const t = await res.text().catch(() => '');
+  throw new Error(`HTTP ${res.status} ${t.slice(0, 120)}`);
+}
     const blob = await res.blob();
     if (blob.size < 200) throw new Error('réponse vide');
     return true;
