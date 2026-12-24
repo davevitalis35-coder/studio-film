@@ -1,26 +1,11 @@
-async function azureTTS(text, voice) {
-  const key = process.env.AZURE_SPEECH_KEY;
-  const region = process.env.AZURE_SPEECH_REGION;
-  if (!key || !region) throw new Error('Azure non configuré (AZURE_SPEECH_KEY / AZURE_SPEECH_REGION manquants)');
+const { EdgeTTS } = require('edge-tts-universal');
 
-  const escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const ssml = `<speak version='1.0' xml:lang='fr-FR'><voice name='${voice}'><prosody rate='+0%'>${escaped}</prosody></voice></speak>`;
-
-  const res = await fetch(`https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
-    method: 'POST',
-    headers: {
-      'Ocp-Apim-Subscription-Key': key,
-      'Content-Type': 'application/ssml+xml',
-      'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3'
-    },
-    body: ssml
-  });
-
-  if (!res.ok) {
-    const err = await res.text().catch(() => '');
-    throw new Error(`Azure HTTP ${res.status}: ${err.slice(0, 160)}`);
-  }
-  return Buffer.from(await res.arrayBuffer());
+async function edgeTTS(text, voice) {
+  const tts = new EdgeTTS(text, voice);
+  const result = await tts.synthesize();
+  const audioBuffer = Buffer.from(await result.audio.arrayBuffer());
+  if (!audioBuffer.length) throw new Error('Edge TTS: audio vide');
+  return audioBuffer;
 }
 
 async function googleTTS(text) {
@@ -34,6 +19,7 @@ async function googleTTS(text) {
     rest = rest.slice(cut.length).trim();
   }
   if (rest) chunks.push(rest);
+
   const buffers = [];
   for (const chunk of chunks) {
     const url = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(chunk)}&tl=fr&client=tw-ob`;
@@ -63,13 +49,13 @@ exports.handler = async (event) => {
   }
 
   let audio = null;
-  let engine = 'azure';
-  let azureError = null;
+  let engine = 'edge';
+  let edgeError = null;
 
   try {
-    audio = await azureTTS(text, voice);
+    audio = await edgeTTS(text, voice);
   } catch (e) {
-    azureError = e.message || String(e);
+    edgeError = e.message || String(e);
     try {
       audio = await googleTTS(text);
       engine = 'google-fallback';
@@ -77,7 +63,7 @@ exports.handler = async (event) => {
       return {
         statusCode: 500,
         headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ error: 'Azure: ' + azureError + ' | Google: ' + (e2.message || e2) })
+        body: JSON.stringify({ error: 'Edge: ' + edgeError + ' | Google: ' + (e2.message || e2) })
       };
     }
   }
