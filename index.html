@@ -227,7 +227,10 @@ details .field{margin-top:12px;margin-bottom:0}
             <option value="fr-FR-DeniseNeural" selected>Denise (femme)</option>
             <option value="fr-FR-HenriNeural">Henri (homme)</option>
             <option value="fr-FR-EloiseNeural">Eloïse (femme)</option>
-            <option value="fr-FR-RemyMultilingualNeural">Rémy (homme)</option>
+            <option value="fr-FR-RemyMultilingualNeural">Rémy (homme)
+</option>
+            <option value="fr-FR-VivienneMultilingualNeural">Vivienne (femme)</option>
+            <option value="fr-FR-LucienMultilingualNeural">Lucien (homme)</option>
             <option value="browser">Voix du navigateur (secours)</option>
           </select>
         </div>
@@ -292,10 +295,16 @@ details .field{margin-top:12px;margin-bottom:0}
       <button id="regenSceneBtn" class="secondary" disabled>↻ Régénérer la scène</button>
       <button id="regenImagesBtn" class="secondary" disabled>🎲 Régénérer toutes les images</button>
     </div>
-    <div class="scene-nav" id="sceneNav"></div>
+       <div class="scene-nav" id="sceneNav"></div>
+    <div class="field" id="post" hidden style="margin-top:16px;">
+      <label for="legende">Légende TikTok (brute)</label>
+      <textarea id="legende" rows="3" readonly></textarea>
+      <label for="socialPack" style="margin-top:12px;">Description + hashtags optimisés réseaux sociaux</label>
+      <textarea id="socialPack" rows="7" readonly></textarea>
+      <small>En publiant, active « Contenu généré par IA » dans les options TikTok.</small>
+    </div>
     <p class="hint">Raccourcis : Espace = lecture/pause · F = plein écran · ← → = scène · R = relancer · Échap = quitter</p>
   </div>
-</div>
 
 <script>
 /* ============================================================
@@ -755,8 +764,9 @@ RÈGLES DE CONTENU :
 - "imageAccentPrompt" : EN ANGLAIS (15-25 mots), objet symbolique en gros plan, SANS texte, SANS visage.${partNote}
 
 FORMAT EXACT :
-{"titre":"Titre du film","scenes":[{"layout":"hero","kicker":"","titre":"","sousTitre":"","chiffre":"","items":[],"gauche":{"label":"","valeur":""},"droite":{"label":"","valeur":""},"auteur":"","icone":"eye","dialogue":"","imagePrompt":"","imageAccentPrompt":""}]}`;
-}
+{"titre":"Titre du film","legende":"légende TikTok courte en français (1 phrase, sans hashtags)","hashtags":["#motclef1","#motclef2","#motclef3"],"scenes":[{"layout":"hero",...
+- "legende" : 1 phrase courte en français, accrocheuse, SANS hashtags.
+- "hashtags" : 3 à 6 hashtags liés au sujet (jamais génériques : pas de #pourtoi, #fyp, #viral, #tiktok, #france).
 
 function buildFactCheckPrompt(plan, topic){
   return `Tu es un vérificateur de faits rigoureux pour une vidéo TikTok en français sur le sujet : "${topic}".
@@ -815,7 +825,124 @@ async function generatePlanChunk(topic,style,tone,count,opts={},attempts=3){
   }
   throw lastErr;
 }
+function afficherPackSocial(){
+  const plan = state.plan;
+  if(!plan) return;
+  const post = $('post');
+  if(!post) return;
+  const leg = $('legende');
+  const social = $('socialPack');
+  if(leg) leg.value = (plan.legende || '') + ((plan.hashtags && plan.hashtags.length) ? '\n' + plan.hashtags.join(' ') : '');
+  const desc = plan.social?.description || plan.legende || '';
+  const tags = (plan.social?.hashtags || plan.hashtags || []).join(' ');
+  if(social) social.value = [desc, tags].filter(Boolean).join('\n\n');
+  post.hidden = !(leg?.value || social?.value);
+}
+const SESSION_KEY = 'studio_session_v1';
+const DB_NAME = 'studio-film-db';
+const DB_STORE = 'assets';
 
+function ouvrirDB(){
+  return new Promise((res, rej) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      if(!req.result.objectStoreNames.contains(DB_STORE)) req.result.createObjectStore(DB_STORE);
+    };
+    req.onsuccess = () => res(req.result);
+    req.onerror = () => rej(req.error);
+  });
+}
+async function idbPut(key, val){
+  const db = await ouvrirDB();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(DB_STORE, 'readwrite');
+    tx.objectStore(DB_STORE).put(val, key);
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error);
+  });
+}
+async function idbGet(key){
+  const db = await ouvrirDB();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(DB_STORE, 'readonly');
+    const r = tx.objectStore(DB_STORE).get(key);
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+function sauverMeta(){
+  try{
+    if(!state.plan) return;
+    const scenesMeta = state.scenes.map(sc => {
+      const { img, imgAccent, imgEl, imgAccentEl, iconEl, audio, iconUrl, ...rest } = sc;
+      return rest;
+    });
+    localStorage.setItem(SESSION_KEY, JSON.stringify({
+      plan: state.plan,
+      style: state.style,
+      scenesMeta,
+      updated: Date.now()
+    }));
+  }catch(e){ log('Sauvegarde méta échouée : '+errMsg(e),'warn'); }
+}
+async function sauverAssets(){
+  for(const sc of state.scenes){
+    try{
+      if(sc.img) await idbPut(`${sc.id}_img`, sc.img);
+      if(sc.imgAccent) await idbPut(`${sc.id}_accent`, sc.imgAccent);
+      if(sc.audio && sc.audio.src){
+        const resp = await fetch(sc.audio.src);
+        const blob = await resp.blob();
+        await idbPut(`${sc.id}_audio`, blob);
+      }
+    }catch(e){}
+  }
+}
+async function sauverSession(){
+  sauverMeta();
+  await sauverAssets();
+}
+async function chargerSession(){
+  try{
+    const raw = localStorage.getItem(SESSION_KEY);
+    if(!raw) return false;
+    const meta = JSON.parse(raw);
+    if(!meta.plan || !Array.isArray(meta.scenesMeta) || !meta.scenesMeta.length) return false;
+    state.plan = meta.plan;
+    state.style = meta.style || 'cinema';
+    if($('style')) $('style').value = state.style;
+    state.scenes = [];
+    for(const sm of meta.scenesMeta){
+      const sc = { ...sm };
+      try{ const img = await idbGet(`${sc.id}_img`); if(img) sc.img = img; }catch{}
+      try{ const acc = await idbGet(`${sc.id}_accent`); if(acc) sc.imgAccent = acc; }catch{}
+      try{
+        const blob = await idbGet(`${sc.id}_audio`);
+        if(blob){
+          const url = URL.createObjectURL(blob);
+          const audio = new Audio(url);
+          audio.preload = 'auto';
+          audio.style.display = 'none';
+          document.body.appendChild(audio);
+          sc.audio = audio;
+        }
+      }catch{}
+      if(!sc.isCta){
+        try{ sc.iconUrl = await resolveIcon(sc.icone, THEMES[state.style].accent); }catch{}
+      }
+      state.scenes.push(sc);
+    }
+    await (document.fonts?.ready || Promise.resolve());
+    buildFilm();
+    restart();
+    afficherPackSocial();
+    log('Session restaurée automatiquement.', 'ok');
+    return true;
+  }catch(e){
+    log('Restauration session échouée : '+errMsg(e),'warn');
+    return false;
+  }
+}
 async function verifierFaits(plan, topic){
   try{
     log("Vérification des faits et de l'orthographe…");
@@ -831,7 +958,71 @@ async function verifierFaits(plan, topic){
     return plan;
   }
 }
+async function genererPackSocial(plan, topic){
+  // Fallback intelligent : extrait des mots-clés réels du sujet, du titre et des scènes
+  function motsClesHashtags(){
+    const stop = new Set([
+      'les','des','une','pour','dans','avec','sans','mais','donc','car','que','qui','quoi',
+      'dont','où','sur','sous','entre','vers','chez','par','est','sont','être','avoir',
+      'fait','faire','plus','moins','très','tout','tous','toute','toutes','cette','ces',
+      'cet','son','ses','leur','leurs','nous','vous','elle','elles','ils','comme','aussi',
+      'bien','encore','déjà','alors','ainsi','comment','pourquoi','quand','quel','quelle',
+      'quels','quelles','cest','cétait','dun','dune','quil','voilà','voici','video','vidéo'
+    ]);
+    const source = [topic, plan.titre, ...(plan.scenes || []).map(s => `${s.titre || ''} ${s.kicker || ''}`)].join(' ');
+    const words = source.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().match(/[a-z0-9]{4,}/g) || [];
+    const freq = {};
+    for (const w of words) { if (stop.has(w)) continue; freq[w] = (freq[w]||0) + 1; }
+    return Object.entries(freq).sort((a,b) => b[1] - a[1]).map(([w]) => '#'+w).slice(0, 8);
+  }
+  const fallbackTags = motsClesHashtags();
+  const fallback = {
+    description: [plan.titre || topic, plan.legende || ''].filter(Boolean).join('\n').trim(),
+    hashtags: fallbackTags.length ? fallbackTags : ['#contenu','#découverte','#sujet']
+  };
 
+  try{
+    const scenesTxt = (plan.scenes || []).map(s => `${s.titre || ''}${s.kicker ? ' (' + s.kicker + ')' : ''}`).join(' | ');
+    const prompt = `Tu es community manager français. Tu dois préparer la publication d'une vidéo TikTok sur : "${topic}". Titre : "${plan.titre}". Scènes : ${scenesTxt}.
+
+Réponds UNIQUEMENT avec un JSON valide, sans texte avant/après, sans guillemets doubles dans les valeurs, sans saut de ligne dans les chaînes :
+{"description":"description optimisée TikTok/Instagram/YouTube en français, 2 à 3 phrases accrocheuses et informatives sur le contenu réel de la vidéo","hashtags":["#motclef1","#motclef2","#motclef3"]}
+
+RÈGLES ABSOLUES SUR LES HASHTAGS :
+- Chaque hashtag DOIT être un mot-clé réel du sujet, du titre ou des scènes (thème, lieu, concept, objet, événement).
+- INTERDIT ABSOLU : #pourtoi, #fyp, #foryou, #pourtoipage, #viral, #tiktok, #france, #trending, #explore, #video, #fun, #cool, #2024, #2025, #fypシ, #pourtoi_page.
+- Fournis 5 à 8 hashtags précis, en français, en minuscules, sans espaces, collés, avec accents si nécessaire (ex : #montagnepelée, #volcanmartinique, #transitionénergétique, #économiecirculaire).
+- Aucun mot de remplissage (#les, #des, #une, #pour, #avec, #dans).`;
+
+    const raw = await callWithPool(k => textCall(k, [{ role:'user', content: prompt }], 700), 'social');
+    const j = extractJSON(raw);
+    const desc = String(j.description || '').replace(/"/g,'').slice(0, 1200);
+    let tags = Array.isArray(j.hashtags) ? j.hashtags : fallback.hashtags;
+
+    // Filtre de sécurité : même si l'IA propose un générique, on le retire
+    const interdits = new Set([
+      '#pourtoi','#fyp','#foryou','#pourtoipage','#pourtoi_page','#viral','#tiktok','#france',
+      '#trending','#explore','#video','#vidéo','#fun','#cool','#2024','#2025','#fypシ','#foryoupage'
+    ]);
+
+    tags = tags
+      .map(t => {
+        let s = String(t || '').trim().toLowerCase().replace(/\s+/g,'');
+        if(!s) return '';
+        if(!s.startsWith('#')) s = '#' + s;
+        return s;
+      })
+      .filter(t => t.length > 2 && !interdits.has(t));
+
+    tags = [...new Set(tags)].slice(0, 12);
+
+    if(!desc || tags.length < 3) return fallback;
+    return { description: desc, hashtags: tags };
+  }catch(e){
+    log('Pack social : fallback utilisé (' + errMsg(e) + ')', 'warn');
+    return fallback;
+  }
+}
 async function generatePlan(topic,style,tone,count){
   log('Planification du scénario…');setStatus('Écriture du scénario…','working');
   let plan;
@@ -847,7 +1038,9 @@ async function generatePlan(topic,style,tone,count){
   } else {
     plan = await generatePlanChunk(topic,style,tone,count);
   }
-  return await verifierFaits(plan, topic);
+   plan = await verifierFaits(plan, topic);
+  plan.social = await genererPackSocial(plan, topic);
+  return plan;
 }
 
 function clip(text,max){
@@ -1065,6 +1258,12 @@ function buildScene(sc,i,N,theme){
     <div class="vignette"></div>`;
 
   if(hasImg)layer.querySelector('.bgimg').style.backgroundImage=`url("${sc.img}")`;
+  const ctaTitleEl = layer.querySelector('.cta-title');
+  if (ctaTitleEl) {
+    const ctaSize = fitSize('ABONNEZ-VOUS', 900, 170, 64, 1, 0.64);
+    ctaTitleEl.style.fontSize = ctaSize + 'px';
+    ctaTitleEl.style.whiteSpace = 'nowrap';
+  }
 
   const rnd=mulberry32(sc.id*9301+7);
   const pc=layer.querySelector('.particles');const parts=[];
@@ -1675,7 +1874,8 @@ const CanvasRenderer = (() => {
         ctx.globalAlpha = alpha;
         ctx.translate(W / 2, H * 0.40 + 60 * (1 - a));
         ctx.scale(0.7 + 0.3 * a, 0.7 + 0.3 * a);
-        ctx.font = `900 170px "Inter", sans-serif`;
+                const ctaTitleSize = fitSize('ABONNEZ-VOUS', 900, 170, 64, 1, 0.64);
+        ctx.font = `900 ${ctaTitleSize}px "Inter", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         const parts = ['ABONNEZ', '-VOUS'];
@@ -2854,8 +3054,9 @@ async function regenScene(){
       try{sc.imgAccent=await imageRequest(acPrompt,'1K','1:1',`accent ${sc.id}`);sc.imgAccentEl=null;log(`Insert scène ${sc.id} régénéré`,'ok');}
       catch(e){sc.imgAccent=null;}
     }
-    const wasPlaying=isPlaying();const curTime=state.master.time();
+        const wasPlaying=isPlaying();const curTime=state.master.time();
     buildFilm();state.master.time(curTime);if(wasPlaying)play();
+    await sauverSession();
     setStatus('Scène régénérée','success');
   }catch(e){log(e.message,'err');setStatus('Erreur : '+e.message,'error');}
   finally{$('regenSceneBtn').disabled=false;}
@@ -2879,8 +3080,9 @@ async function regenImages(){
       }
       done++;setStatus(`Images : ${done}/${total}…`,'working');
     });
-    const wasPlaying=isPlaying();const curTime=state.master?.time()||0;
+        const wasPlaying=isPlaying();const curTime=state.master?.time()||0;
     buildFilm();if(state.master)state.master.time(curTime);if(wasPlaying)play();
+    await sauverSession();
     setStatus('Images régénérées','success');
   }catch(e){log(e.message,'err');setStatus('Erreur : '+e.message,'error');}
   finally{$('regenImagesBtn').disabled=false;}
@@ -2906,6 +3108,7 @@ async function prepareAndPlay(plan,withImages){
   log('Icônes chargées','ok');
 
   if(withImages){
+await sauverSession();
     let done=0;const total=state.scenes.length;
     setStatus(`Images de fond : 0/${total}…`,'working');
     let firstFail=null;
@@ -2922,6 +3125,9 @@ async function prepareAndPlay(plan,withImages){
     });
     if(firstFail)log(`Aucune image générée : ${String(firstFail.message).slice(0,200)}`,'err');
   }
+    if(firstFail)log(`Aucune image générée : ${String(firstFail.message).slice(0,200)}`,'err');
+  }
+  await sauverSession();
 
   if($('voiceEnabled').checked){
     const voiceVal=$('voiceSelect').value;
@@ -2939,18 +3145,16 @@ async function prepareAndPlay(plan,withImages){
         if (!state.ttsBroken && fails < 3) {
           audio = await generateEdgeAudio(sc.dialogue, voiceVal);
         }
-        if (audio) {
+                if (audio) {
           sc.audio = audio;
           const d = await audioDuration(audio);
           if (d) {
             sc.audioDuration = d;
-            const audioDur = d + 1.2;
-            if (sc.isCta) sc.dur = Math.max(useAuto ? 4 : targetDur, audioDur);
-            else if (useAuto) sc.dur = clamp(audioDur, 6, 40);
-            else { sc.dur = Math.max(targetDur, audioDur); if (audioDur > targetDur) log(`Scène ${sc.id} étendue à ${audioDur.toFixed(1)}s`, 'warn'); }
+            // La scène se termine juste après le dernier mot
+            sc.dur = sc.isCta ? Math.max(2.5, d + 0.5) : Math.max(2.2, d + 0.2);
           }
         } else {
-          fails++;
+         fails++;
           sc.useBrowserVoice = true;
           if (state.ttsBroken && fails === 1) {
             log('Voix indisponibles → voix navigateur pour les scènes restantes.', 'warn');
@@ -2964,9 +3168,16 @@ async function prepareAndPlay(plan,withImages){
       else if(total)log('Voix off générées (y compris CTA).','ok');
     }
   }
+      if(fails)log(`Voix : ${total-fails}/${total} OK, ${fails} en navigateur.`,'warn');
+      else if(total)log('Voix off générées (y compris CTA).','ok');
+    }
+  }
+  await sauverSession();
 
-  setStatus('Montage du film…','working');
+   setStatus('Montage du film…','working');
   buildFilm();restart();
+  afficherPackSocial();
+  await sauverSession();
   setStatus('Film prêt · lecture en cours','success');
 }
 
@@ -3075,7 +3286,10 @@ try{
   if(savedTts)$('ttsUrlInput').value=savedTts;
 }catch(e){}
 
+window.addEventListener('beforeunload', () => { try { sauverMeta(); } catch(e){} });
+
 checkTTSServer();
+chargerSession();
 </script>
 </body>
 </html>
