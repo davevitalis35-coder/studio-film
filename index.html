@@ -311,7 +311,7 @@ details .field{margin-top:12px;margin-bottom:0}
  *  CONSTANTES
  * ============================================================ */
 const API_BASE='https://apihub.agnes-ai.com/v1';
-const TEXT_MODEL='agnes-2.5-flash';
+const TEXT_MODEL='agnes-3.0-flash';
 const DEFAULT_IMAGE_MODEL='agnes-image-2.5-flash';
 const IMAGE_MODEL_FALLBACKS=[DEFAULT_IMAGE_MODEL,'agnes-image-2.1-flash','agnes-image-2.0-flash'];
 
@@ -599,10 +599,11 @@ async function testVoice(){
  *  POOL API
  * ============================================================ */
 function parseKeys(){
-  const lines=$('apiKeys').value.split('\n').map(l=>l.trim()).filter(Boolean);
-  const unique=[...new Set(lines)];
-  try{localStorage.setItem('studio_api_keys',unique.join('\n'));}catch(e){}
-  return unique.map((key,i)=>({id:i,key,status:'idle',cooldownUntil:0}));
+  const raw = $('apiKeys').value || '';
+  const tokens = raw.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean);
+  const unique = [...new Set(tokens)];
+  try{ localStorage.setItem('studio_api_keys', unique.join('\n')); }catch(e){}
+  return unique.map((key, i) => ({ id: i, key, status: 'idle', cooldownUntil: 0 }));
 }
 function renderPool(){
   const pool=$('pool');pool.innerHTML='';
@@ -619,8 +620,27 @@ async function callWithPool(fn,label='appel'){
   let lastErr;
   for(let attempt=0;attempt<4;attempt++){
     const k=await acquireKey();
-    try{const r=await fn(k.key);k.status='idle';renderPool();return r;}
-    catch(e){lastErr=e;if(e.code===429){k.status='cooldown';k.cooldownUntil=Date.now()+state.cooldownMs;log(`${label} : limite, clé #${k.id+1} en pause`,'warn');}else{k.status='idle';}renderPool();await sleep(500*(attempt+1));}
+    try{
+      const r=await fn(k.key);
+      k.status='idle'; renderPool();
+      return r;
+    }catch(e){
+      lastErr=e;
+      if(e.code===429){
+        k.status='cooldown';
+        k.cooldownUntil=Date.now()+state.cooldownMs;
+        log(`${label} : limite, clé #${k.id+1} en pause`,'warn');
+      } else if(e.code===401 || e.code===403){
+        log(`${label} : clé #${k.id+1} refusée (${e.message})`, 'warn');
+        // On marque la clé comme refusée pour ne pas la réutiliser immédiatement
+        k.status='cooldown';
+        k.cooldownUntil=Date.now()+60000;
+      } else {
+        k.status='idle';
+      }
+      renderPool();
+      await sleep(400*(attempt+1));
+    }
   }
   throw lastErr;
 }
@@ -633,11 +653,19 @@ async function mapLimit(items,limit,fn){
 }
 
 async function textCall(key,messages,maxTokens=10000){
-  const res=await fetch(`${API_BASE}/chat/completions`,{method:'POST',headers:{'Authorization':`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({model:TEXT_MODEL,messages,temperature:0.6,max_tokens:maxTokens})});
-  if(res.status===429)throw Object.assign(new Error('429'),{code:429});
-  if(!res.ok)throw new Error(`HTTP ${res.status}`);
-  const data=await res.json();
-  return data.choices?.[0]?.message?.content||'';
+  const res = await fetch(`${API_BASE}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: TEXT_MODEL, messages, temperature: 0.6, max_tokens: maxTokens })
+  });
+  if (res.status === 429) throw Object.assign(new Error('429'), { code: 429 });
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '');
+    const msg = `HTTP ${res.status} — ${txt.slice(0, 200)}`;
+    throw Object.assign(new Error(msg), { code: res.status });
+  }
+  const data = await res.json();
+  return data.choices?.[0]?.message?.content || '';
 }
 
 function preload(src,timeout=60000){
