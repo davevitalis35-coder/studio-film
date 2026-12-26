@@ -1,7 +1,10 @@
 {
   "name": "studio-film",
   "version": "1.0.0",
+  "engines": {
+    "node": "22.x"
+  },
   "dependencies": {
-    "@andresaya/edge-tts": "^1.9.2"
+    "@andresaya/edge-tts": "^1.9.1"
   }
 }
