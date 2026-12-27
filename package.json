@@ -5,7 +5,7 @@
     "node": "22.x"
   },
   "dependencies": {
-    "@andresaya/edge-tts": "^1.9.1",
-    "msedge-tts": "^1.3.4"
+    "@andresaya/edge-tts": "^1.9.2",
+    "msedge-tts": "^2.1.1"
   }
 }
