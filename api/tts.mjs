@@ -10,7 +10,6 @@ async function tryAndresaya(text, voice) {
     const tts = new EdgeTTS();
     // Convertir voice en chaîne si ce n'est pas déjà le cas
 const voiceName = typeof voice === 'string' ? voice : voice.ShortName || voice.Name;
-const voiceName = typeof voice === 'string' ? voice : voice.ShortName || voice.Name;
 await tts.synthesize(text, voiceName);
   } catch (e) {
     throw new Error('andresaya: ' + (e.message || String(e)));
