@@ -8,11 +8,8 @@ async function tryAndresaya(text, voice) {
     const EdgeTTS = mod.EdgeTTS || mod.default?.EdgeTTS || mod.default;
     if (!EdgeTTS) throw new Error('EdgeTTS introuvable dans le module');
     const tts = new EdgeTTS();
-    await tts.synthesize(text, { voice });
-    let buffer = tts.toBuffer();
-    if (buffer && typeof buffer.then === 'function') buffer = await buffer;
-    if (!buffer || buffer.length < 100) throw new Error('buffer vide');
-    return buffer;
+    await tts.synthesize(text, { voice });   // ← C'est ici qu'il faut modifier
+    // ... suite du code
   } catch (e) {
     throw new Error('andresaya: ' + (e.message || String(e)));
   }
