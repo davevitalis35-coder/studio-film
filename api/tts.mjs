@@ -24,8 +24,8 @@ async function tryMsEdge(text, voice) {
     const OUTPUT_FORMAT = mod.OUTPUT_FORMAT || mod.default?.OUTPUT_FORMAT;
     if (!MsEdgeTTS) throw new Error('MsEdgeTTS introuvable');
     const tts = new MsEdgeTTS();
-    const voiceName = typeof voice === 'string' ? voice : (voice.ShortName || voice.Name);
-    await tts.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+   const voiceName = typeof voice === 'string' ? voice : voice.ShortName || voice.Name;
+await tts.synthesize(text, voiceName);
     const chunks = [];
     const { audioStream } = tts.toStream(text);
     await new Promise((resolve, reject) => {
