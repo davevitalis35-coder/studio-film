@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "framework": null,
+  "functions": {
+    "api/tts.mjs": {
+      "runtime": "nodejs22.x",
+      "maxDuration": 60
+    }
+  }
+}
