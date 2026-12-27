@@ -24,18 +24,19 @@ async function tryMsEdge(text, voice) {
     const OUTPUT_FORMAT = mod.OUTPUT_FORMAT || mod.default?.OUTPUT_FORMAT;
     if (!MsEdgeTTS) throw new Error('MsEdgeTTS introuvable');
     const tts = new MsEdgeTTS();
-    await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    const voiceName = typeof voice === 'string' ? voice : (voice.ShortName || voice.Name);
+    await tts.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
     const chunks = [];
-    const stream = tts.toStream(text);
+    const { audioStream } = tts.toStream(text);
     await new Promise((resolve, reject) => {
       const to = setTimeout(() => reject(new Error('timeout 20s')), 20000);
-      stream.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
-      stream.on('end', () => { clearTimeout(to); resolve(); });
-      stream.on('close', () => { clearTimeout(to); resolve(); });
-      stream.on('error', (e) => { clearTimeout(to); reject(e); });
+      audioStream.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+      audioStream.on('end', () => { clearTimeout(to); resolve(); });
+      audioStream.on('close', () => { clearTimeout(to); resolve(); });
+      audioStream.on('error', (e) => { clearTimeout(to); reject(e); });
     });
     const buf = Buffer.concat(chunks);
-  if (!buf || buf.length < 100) throw new Error('buffer vide ou trop petit');
+    if (!buf || buf.length < 100) throw new Error('buffer vide ou trop petit');
     return buf;
   } catch (e) {
     throw new Error('msedge: ' + (e.message || String(e)));
