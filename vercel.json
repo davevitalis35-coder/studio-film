@@ -1,6 +1,8 @@
 {
   "version": 2,
   "framework": null,
+  "buildCommand": "echo 'no build needed'",
+  "installCommand": "npm install",
   "functions": {
     "api/tts.mjs": {
       "runtime": "nodejs22.x",
