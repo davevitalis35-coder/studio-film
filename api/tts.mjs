@@ -36,7 +36,7 @@ async function tryMsEdge(text, voice) {
       stream.on('error', (e) => { clearTimeout(to); reject(e); });
     });
     const buf = Buffer.concat(chunks);
-    if (!buf.length) throw new Error('buffer vide');
+  if (!buf || buf.length < 100) throw new Error('buffer vide ou trop petit');
     return buf;
   } catch (e) {
     throw new Error('msedge: ' + (e.message || String(e)));
